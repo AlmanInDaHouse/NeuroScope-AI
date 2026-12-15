@@ -350,6 +350,8 @@ def create_app(engine=None):
         except (WebSocketDisconnect, RuntimeError, OSError):
             return
 
+    from .training import install as install_training
+    install_training(app, engine, acquire, lock, require)
     from .research import install
     install(app, engine, acquire, lock, require)
     dist = registry.ROOT / "frontend" / "dist"

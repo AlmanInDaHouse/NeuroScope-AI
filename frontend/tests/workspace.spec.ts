@@ -10,7 +10,7 @@ test('checkpoint real, WebGL, coordenada, inferencia, pausa y traza', async ({pa
   });
   await page.goto('/');
   await expect(page.getByRole('heading', {name:'NeuroScope'})).toBeVisible();
-  await page.getByRole('button', {name:'Cargar Qwen local'}).click();
+  if (!(await (await request.get('/api/status')).json()).model) await page.getByRole('button', {name:'Cargar Qwen local'}).click();
   await expect(page.getByRole('button', {name:'Bloque 00'})).toBeVisible({timeout:30000});
   const canvas = page.locator('canvas[data-renderer]');
   await expect(canvas).toBeVisible({timeout:12000});

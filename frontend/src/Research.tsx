@@ -24,7 +24,7 @@ export function Activations({meta,frame,action}: {meta:Meta|null;frame?:Frame;ac
   const chosen = options.find(e=>e.name===name) ?? options.find(e=>e.name.endsWith('.activación_mlp')) ?? options[0];
   const layers = frame.events.filter(e=>e.name.endsWith('.residual'));
   const scale = Math.max(1,...layers.map(e=>Number(e.l2)));
-  return <div className="content stack">{derived}<p>Norma L2 del residual del último token de este paso. Las neuronas MLP necesitan una captura RESEARCH.</p>
+  return <div className="content stack">{derived}<p>Norma L2 (tamaño del vector) del residual del último token de este paso. Las neuronas MLP necesitan una captura RESEARCH.</p>
     <div className="hist" aria-label="Normas residuales por capa">{layers.map(e => <i key={e.name}
       style={{height:`${100*Number(e.l2)/scale}%`}} title={`${e.name} · ${concise(e.l2)}`}/>)}</div>
     <small>Escala de norma L2 · 0–{concise(scale)}</small>
@@ -87,7 +87,7 @@ export function Attention({meta, frame, action}: {meta: Meta|null;frame?:Frame;a
     `Posición ${historyCache ? r : frame.positions[r]} · dimensión ${c} · valor ${v}`);
   return <div className="content stack">
     <span className="badge real">REAL</span><p>Capa {layer} · {meta.heads} cabezas Q · {meta.kv_heads} KV · {frame.phase}.
-      Las filas corresponden a queries y las columnas a keys. La atención describe una distribución, por lo que la causalidad exige una intervención.</p>
+      Las filas corresponden a queries (qué se busca) y las columnas a keys (con qué se compara). La atención describe una distribución, por lo que la causalidad exige una intervención.</p>
     <div className="controls"><select aria-label="Componente de atención" value={component} onChange={e => setComponent(e.target.value)}>
       {['attention','q_proj','k_proj','v_proj','q_rotary','k_cache_new','v_cache_new','k_cache_history','v_cache_history','c_attn']
         .map(n => <option key={n}>{n}</option>)}</select>
@@ -120,7 +120,7 @@ export function Lens({meta,frame,action}: {meta:Meta|null;frame?:Frame;action:Ac
   const [lens,setLens] = useState<{layers:(Distribution & {name:string})[];final:Distribution;reference_position:number;selected_position:number}|null>(null);
   useEffect(() => {setLens(null);}, [meta?.id,frame?.step]);
   if (!meta || !frame) return unavailable;
-  return <div className="content stack">{derived}<p>Proyección interpretativa del residual por la normalización final y LM Head.
+  return <div className="content stack">{derived}<p>Logit Lens (estima qué token destacaría al leer cada capa con la salida final). Es una proyección interpretativa.
     Selecciona una posición local al forward. Los logits finales guardados corresponden a la última posición de ese paso.</p>
     <div className="controls"><label>Posición <input type="number" min={-1} value={position} onChange={e=>setPosition(Number(e.target.value))}/></label>
       <label>ID a seguir <input type="number" min={0} value={token} onChange={e=>setToken(e.target.value)}/></label>
@@ -156,13 +156,13 @@ export function Lab({arch,selection,action}: {arch:Architecture|null;selection:{
       <div className="controls"><button onClick={()=>action(async()=>setResult(await api('/interventions/'+item.id)))}>Ver resultado</button>
         {item.has_arrays && <a className="button" href={'/api/interventions/'+item.id+'/export'}>Deltas NPZ</a>}</div></div>)}</details>;
   if (!arch) return unavailable;
-  return <div className="content stack">{derived}<p>Compara los logits del siguiente token con y sin una intervención.
+  return <div className="content stack">{derived}<p>Compara los logits (puntuaciones previas a la probabilidad) del siguiente token con y sin una intervención.
     Capa seleccionada <b>{selection.layer}</b>. La posición −1 selecciona el último token del prefijo.</p>
     <label>Prompt base <input value={prompt} onChange={e=>setPrompt(e.target.value)}/></label>
     <div className="controls"><label>Intervención <select value={kind} onChange={e=>setKind(e.target.value)}>
-      <option value="neuron">Ablación MLP</option><option value="head">Ablación de cabeza</option>
+      <option value="neuron">Ablación MLP (anula una neurona)</option><option value="head">Ablación de cabeza (anula su aporte)</option>
       <option value="scale">Escalar neurona</option><option value="replace">Sustituir valor</option>
-      <option value="patch">Patching de salida MLP</option><option value="weight">Editar peso temporal</option>
+      <option value="patch">Patching (trasplanta una salida MLP)</option><option value="weight">Editar peso temporal</option>
     </select></label>
       {!['patch','weight'].includes(kind) && <label>Índice <input type="number" min={0} value={index} onChange={e=>setIndex(Number(e.target.value))}/></label>}
       {kind!=='weight' && <label>Posición <input type="number" min={-1} value={position} onChange={e=>setPosition(Number(e.target.value))}/></label>}
@@ -206,7 +206,7 @@ export function Trajectories({arch,action}: {arch:Architecture|null;action:Actio
   const update = (index:number, change: Partial<typeof prompts[number]>) =>
     setPrompts(prompts.map((p,i) => i===index ? {...p,...change} : p));
   const fmt = (v:number|null) => v===null ? '∅' : concise(v);
-  return <div className="content stack">{derived}<p>Alinea posiciones en las secuencias tokenizadas, incluida la plantilla.
+  return <div className="content stack">{derived}<p>LTDM (compara cómo cambia la representación interna de dos o más textos). Alinea posiciones incluyendo la plantilla.
     −1 usa la última posición. Para alinear una palabra contextual, elige el último token de su span con el contexto relevante en el prefijo.</p>
     {prompts.map((p,i) => <div className="controls dataset-row" key={i}>
       <input aria-label={`Prompt ${i+1}`} value={p.prompt} onChange={e=>update(i,{prompt:e.target.value})}/>
@@ -266,7 +266,7 @@ export function Experiments({arch,action}: {arch:Architecture|null;action:Action
   useEffect(()=>{action(async()=>setList(await api('/experiments')));},[action]);
   useEffect(()=>{setReport(null);},[state]);
   return <div className="content stack">{derived}<p>Hipótesis exploratoria. ¿Difieren las trayectorias de respuestas correctas e incorrectas?
-    Las características se fijan al terminar prefill. Agrupa variantes relacionadas con la misma columna <code>group</code>.</p>
+    Las características se fijan al terminar prefill (lectura del prompt antes de responder). Agrupa variantes relacionadas con la misma columna <code>group</code>.</p>
     <div className="controls"><select aria-label="Experimento guardado" value={state?.id ?? ''} onChange={e=>{
       const id=e.target.value;if(id) action(async()=>setState(await api('/experiments/'+id)));else setState(null);
     }}><option value="">Experimento nuevo</option>{list.map(x=><option key={x.id} value={x.id}>{x.id.slice(0,8)} · {x.model}</option>)}</select>

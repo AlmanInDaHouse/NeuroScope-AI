@@ -6,15 +6,18 @@ import {Heatmap, makeNodes, Scene} from './Scene';
 import {Lab, Lens, Trajectories, Experiments, Attention, Activations} from './Research';
 import {api, concise, gib} from './types';
 import type {Architecture, Done, Frame, Grid, Meta, ModelList, Status} from './types';
+import {Training} from './Training';
+import {TraceMap} from './Network';
 import './style.css';
+import './lab.css';
 
-type View = 'Escena'|'Modelos'|'Atención'|'Activaciones'|'Logit Lens'|'Intervención'|'LTDM'|'Experimentos'|'Trazas'|'Rendimiento'|'Ajustes';
+type View = 'Entrenar'|'Mapas'|'Escena'|'Modelos'|'Atención'|'Activaciones'|'Logit Lens'|'Intervención'|'LTDM'|'Experimentos'|'Trazas'|'Rendimiento'|'Ajustes';
 type Selection = {layer: number; module: string; tensor: string; level: number};
 const useSelection = create<Selection & {select: (partial: Partial<Selection>) => void}>(set => ({
   layer: 0, module: '', tensor: '', level: 0, select: partial => set(partial),
 }));
-const views: [View, string][] = [['Escena','◇'], ['Modelos','▤'], ['Atención','◎'], ['Activaciones','▥'], ['Logit Lens','⊞'],
-  ['Intervención','±'], ['LTDM','∿'], ['Experimentos','⌬'], ['Trazas','☷'], ['Rendimiento','◴'], ['Ajustes','⚙']];
+const views: [View, string][] = [['Escena','◇'], ['Entrenar','↗︎'], ['Mapas','◉'], ['Modelos','▤'], ['Atención','◎'], ['Activaciones','▥'], ['Logit Lens','⊞'],
+  ['Intervención','±'], ['LTDM','∿'], ['Experimentos','⌬'], ['Trazas','☷'], ['Rendimiento','◴'], ['Ajustes','⚙︎']];
 
 export function Badge({type}: {type: string}) {return <span className={`badge ${type.toLowerCase()}`}>{type}</span>;}
 function Panel({title, extra, children, className = ''}: {title: string; extra?: ReactNode; children: ReactNode; className?: string}) {
@@ -35,7 +38,7 @@ function ModelManager({models, selected, setSelected, loading, load, unload, act
   return <div className="content stack">
     <Badge type="REAL"/>
     <h3>Modelos locales</h3>
-    <p>Selecciona un checkpoint Safetensors. El motor mantiene un modelo activo en CPU FP32.</p>
+    <p>Selecciona un checkpoint (pesos guardados en formato Safetensors). El motor mantiene un modelo activo en CPU FP32.</p>
     <div className="controls"><select aria-label="Modelo local" value={selected} onChange={e => setSelected(e.target.value)}>
       <option value="">Selecciona un checkpoint</option>
       {models?.local.map(m => <option value={m.key} key={m.key}>{m.model} {m.revision?.slice(0, 7)}</option>)}
@@ -115,8 +118,8 @@ function TensorInspector({arch, selection, grid, coord, setCoord, value, setValu
   return <div className="inspector-inner stack">
     {arch ? <><div className="keyline"><Badge type="REAL"/><code>{selection.tensor || selection.module || arch.class}</code></div>
       {tensor ? <>
-        <dl><dt>Shape</dt><dd>{tensor.shape.join(' × ')}</dd><dt>Dtype</dt><dd>{tensor.dtype.replace('torch.', '')}</dd>
-          <dt>Device</dt><dd>{tensor.device}</dd><dt>Elementos</dt><dd>{tensor.elements.toLocaleString('es-ES')}</dd>
+        <dl><dt>Shape (dimensiones)</dt><dd>{tensor.shape.join(' × ')}</dd><dt>Dtype (precisión)</dt><dd>{tensor.dtype.replace('torch.', '')}</dd>
+          <dt>Device (equipo)</dt><dd>{tensor.device}</dd><dt>Elementos</dt><dd>{tensor.elements.toLocaleString('es-ES')}</dd>
           <dt>Tamaño</dt><dd>{(tensor.bytes / 2**20).toFixed(2)} MiB</dd><dt>Tipo</dt><dd>{tensor.kind}</dd>
           <dt>Compartido</dt><dd>{tensor.aliases.join(', ') || 'No'}</dd></dl>
         <label>Coordenadas <input aria-label="Coordenadas" value={coord} onChange={e => {setCoord(e.target.value); setValue(null);}} placeholder={tensor.shape.map(() => '0').join(',')}/></label>
@@ -146,14 +149,16 @@ function TensorInspector({arch, selection, grid, coord, setCoord, value, setValu
           <div className="hist" aria-label="Histograma muestral">{(stats.histogram as {counts: number[]}).counts.map((n,i,arr) =>
             <i key={i} style={{height: `${100 * n / Math.max(1, ...arr)}%`}} title={String(n)}/>)}</div></>}
       </> : <dl><dt>Clase</dt><dd>{kind}</dd><dt>Bloques</dt><dd>{arch.blocks.length}</dd><dt>Dimensión</dt><dd>{arch.hidden}</dd>
-        <dt>Q / KV</dt><dd>{arch.heads} / {arch.kv_heads}</dd><dt>Parámetros</dt><dd>{arch.elements.toLocaleString('es-ES')}</dd>
-        <dt>Bias</dt><dd>{module?.bias === null || module?.bias === undefined ? 'No aplica al módulo' : module.bias ? 'Explícito' : 'Sin bias'}</dd>
+        <dt>Q / KV (cabezas)</dt><dd>{arch.heads} / {arch.kv_heads}</dd><dt>Parámetros</dt><dd>{arch.elements.toLocaleString('es-ES')}</dd>
+        <dt>Bias (sesgo aditivo)</dt><dd>{module?.bias === null || module?.bias === undefined ? 'No aplica al módulo' : module.bias ? 'Explícito' : 'Sin bias'}</dd>
         <dt>Activación MLP</dt><dd>{arch.activation}</dd></dl>}
       {educational && <div className="readout"><Badge type="CONCEPTUAL"/><p>{kind.includes('Norm')
-        ? 'RMSNorm usa la raíz de la media cuadrática y un vector aprendido. LayerNorm centra y escala por dimensión de características.'
-        : selection.module.includes(arch.attention) ? 'Softmax(QKᵀ/√d + máscara) multiplica los valores V. En GQA, varias cabezas Q comparten K y V.'
-        : selection.module.includes(arch.mlp) ? 'Una MLP gated calcula down(activation(gate(x)) ⊙ up(x)). Sus dimensiones se consultan en los pesos reales.'
-        : 'Cada bloque transforma el residual y suma las contribuciones de atención y MLP. La norma final precede a la proyección al vocabulario.'}</p></div>}
+        ? 'Normalización (estabiliza la escala de la señal). RMSNorm usa la raíz de la media cuadrática y un vector aprendido. LayerNorm centra y escala por dimensión de características.'
+        : selection.module===arch.embedding ? 'Embedding (convierte el identificador de un token en el vector inicial que usa la red).'
+        : selection.module===arch.output ? 'LM Head (asigna una puntuación a cada posible token siguiente).'
+        : selection.module.includes(arch.attention) ? 'Q (qué busca cada posición), K (qué ofrece para comparar) y V (información que transmite). Softmax(QKᵀ/√d + máscara) multiplica los valores V. En GQA, varias cabezas Q comparten K y V.'
+        : selection.module.includes(arch.mlp) ? 'MLP (transforma la información de cada token). Up amplía el vector, gate controla qué pasa cuando existe y down recupera la dimensión original.'
+        : 'Residual (información que continúa entre bloques). La atención recoge contexto y la MLP (red interna del bloque) transforma cada posición.'}</p></div>}
       <details><summary>Conexiones de neurona MLP</summary><div className="controls"><input aria-label="Índice de neurona" type="number" min="0" value={neuron} onChange={e => setNeuron(e.target.value)}/>
         <button onClick={() => api<typeof connections>(`/neuron?layer=${selection.layer}&index=${neuron}`).then(setConnections).catch(error)}>Inspeccionar</button></div>
         {connections && Object.entries(connections.connections).map(([name, data]) => <div className="readout" key={name}><code>{name}</code>
@@ -295,7 +300,8 @@ function App() {
   const [hidden, setHidden] = useState<string[]>([]);
   const [edges, setEdges] = useState(true);
   const [edgeLimit, setEdgeLimit] = useState(64);
-  const [education, setEducation] = useState(false);
+  const [education, setEducation] = useState(true);
+  const [training,setTraining]=useState(false);
   const stage = useRef<HTMLElement>(null);
   const socket = useRef<WebSocket|null>(null);
   const frame = frames[cursor];
@@ -380,15 +386,16 @@ function App() {
     grid={grid} coord={coord} setCoord={setCoord} value={value} setValue={setValue} limit={limit} error={error} educational={education}/></Panel>;
   const sceneName = view === 'Escena' ? 'Visualizador neuronal' : view === 'Modelos' ? 'Gestor de modelos' : view;
   return <div className="app">
-    <header className="top"><div className="brand"><div className="logo" aria-hidden="true">⌬</div>
-      <div><h1>NeuroScope</h1><p>Laboratorio de interpretabilidad neuronal</p></div></div>
+    <header className="top"><div className="brand"><div className="logo" aria-hidden="true"><svg width="40" height="40" viewBox="0 0 40 40">{[0,1,2].map(i=><path key={i} d={`M3 ${13+7*i} L20 ${5+7*i} L37 ${13+7*i} L20 ${21+7*i}Z`} fill="#0c1a28" stroke={['#8faafa','#79c8ec','#6ae4cb'][i]} strokeWidth="2"/>)}</svg></div>
+      <div><h1>NeuroScope</h1><p>Laboratorio de redes neuronales</p></div></div>
       <div className="status"><span><i className={arch ? 'online' : ''}/>{arch ? arch.key.split('/')[0].replace('--',' / ') : 'Sin modelo activo'}</span>
         <span>PyTorch CPU <b>{arch?.dtype.replace('torch.','') ?? 'FP32'}</b></span>
-        <span>RAM <b>{status ? gib(status.rss) : '—'}</b></span><span>{active ? 'Ejecutando' : loading ? 'Cargando' : 'En espera'}</span></div></header>
+        <span>RAM <b>{status ? gib(status.rss) : '—'}</b></span><span>{training ? 'Entrenando' : active ? 'Ejecutando' : loading ? 'Cargando' : status?.busy ? 'En uso' : 'En espera'}</span></div></header>
     <nav className="tabs" aria-label="Espacios del laboratorio">{views.map(([name,icon]) =>
-      <button className={name===view ? 'active' : ''} key={name} onClick={() => setView(name)}><span aria-hidden="true">{icon}</span>{name}</button>)}</nav>
+      <button aria-pressed={name===view} className={name===view ? 'active' : ''} key={name} onClick={() => setView(name)}><span aria-hidden="true">{icon}</span>{name}</button>)}</nav>
     {errorText && <div role="alert" className="error banner">{errorText}<button aria-label="Cerrar error" onClick={() => setErrorText('')}>×</button></div>}
-    <main>
+    <main className={view==='Entrenar'?'training-open':''}>
+      <div hidden={view!=='Entrenar'}><Training key={arch?.key} arch={arch} openModels={()=>setView('Modelos')} onBusy={setTraining}/></div>
       <div className="workspace">
         <Panel title="Arquitectura" className="tree" extra={<Badge type={arch ? 'REAL' : 'UNAVAILABLE'}/>}>
           <Tree arch={arch} selection={selection} pickModule={pickModule} pickTensor={pickTensor}/>
@@ -426,6 +433,8 @@ function App() {
               {fps !== null && !flat && <span data-testid="fps">{fps} FPS durante interacción</span>}
             </div>
           </section>}
+          {view==='Mapas' && (arch ? <TraceMap arch={arch} frames={meta?.model===arch.key ? frames:[]} cursor={cursor}
+            select={i=>pickModule(arch.blocks[i],1)} layer={selection.layer} move={i=>{setPlaying(false);cursorTo(i)}}/> : <div className="empty"><p>Carga un modelo para explorar sus bloques.</p><button onClick={()=>setView('Modelos')}>Ir a Modelos</button></div>)}
           {view === 'Modelos' && <ModelManager models={models} selected={selectedModel} setSelected={setSelectedModel}
             loading={loading} load={load} unload={unload} action={action} refresh={refresh}/>}
           {view === 'Atención' && <Attention meta={meta} frame={frame} action={action}/>}
@@ -449,6 +458,11 @@ function App() {
             <dt>WebGPU</dt><dd>{'gpu' in navigator ? 'API del navegador detectada' : 'UNAVAILABLE'}</dd></dl>
           <p>PyTorch CPU ejecuta la inferencia. WebGL2 renderiza la escena cuando está disponible.</p></div>}
           {view === 'Ajustes' && <div className="content stack"><Badge type="CONCEPTUAL"/>
+            <details open><summary>Guía de conceptos</summary>
+            <p>Prefill (procesa la pregunta inicial) · Decode (genera los siguientes fragmentos) · KV cache (reutiliza claves y valores anteriores).</p>
+            <p>REAL (lectura directa) · DERIVED (cálculo sobre una lectura) · CONCEPTUAL (esquema explicativo) · UNAVAILABLE (sin datos).</p>
+            <p>LoRA (aprende un ajuste pequeño sobre los pesos base). AdamW (usa los gradientes para calcular las actualizaciones). Retropropagación (calcula cómo influye cada parámetro en la pérdida).</p>
+          </details>
             <label><input type="checkbox" checked={education} onChange={e => setEducation(e.target.checked)}/> Modo educativo</label>
             <label><input type="checkbox" checked={edges} onChange={e => setEdges(e.target.checked)}/> Conexiones de la vista global</label>
             <label>Límite de conexiones <select value={edgeLimit} onChange={e=>setEdgeLimit(Number(e.target.value))}>
